@@ -2575,6 +2575,11 @@ but must be configured accordingly to use it. SADR-enabled Babel router can
 interoperate with non-SADR Babel router, but the later would ignore routes
 with specific (non-zero) source prefix.
 
+<p>The full power of BIRD's filtering mechanics can be applied to Babel routes.
+All suitable routes for a destination are visible to BIRD, and BIRD decides
+which of the routes is selected. In previous versions of BIRD, the Babel
+subsystem selected the route on its own, and made visible only this route.
+
 <sect1>Configuration
 <label id="babel-config">
 
@@ -2811,6 +2816,17 @@ protocol babel {
 	};
 	ipv6 {
 		export where (source = RTS_DEVICE) || (source = RTS_BABEL);
+		import filter {
+			# Anything over our secondary wifi is more expensive.
+			if ifname = "wlan1" then {
+				babel_metric = babel_metric + 3072;
+			}
+			# Distribute only routes that are at most /64 long.
+			if net.len > 64 {
+				reject;
+			}
+			accept;
+		};
 	};
 }
 </code>
