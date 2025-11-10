@@ -674,18 +674,18 @@ static void
 babel_rte_update_unreachable(struct babel_proto *p, struct babel_entry *e, u8 announce)
 {
   struct channel *c = (e->n.addr->type == NET_IP4) ? p->ip4_channel : p->ip6_channel;
-  rte *rte = NULL;
+  rte *rtee = NULL;
 
   if (announce) {
-    rta a0 = {
-      .source = RTS_BABEL,
-      .scope = SCOPE_UNIVERSE,
-      .dest = RTD_UNREACHABLE,
-      .pref = 1,
+    ea_list *ea = NULL;
+    ea_set_attr_u32(&ea, &ea_gen_preference, 0, 1);
+    ea_set_attr_u32(&ea, &ea_gen_source, 0, RTS_BABEL);
+    ea_set_dest(&ea, 0, RTD_UNREACHABLE);
+    rte e0 = {
+      .attrs = ea,
+      .src = p->p.main_source,
     };
-
-    rta *a = rta_lookup(&a0);
-    rte = rte_get_temp(a, p->p.main_source);
+    rtee = &e0;
   }
 
   e->unreachable = announce;
@@ -694,7 +694,7 @@ babel_rte_update_unreachable(struct babel_proto *p, struct babel_entry *e, u8 an
    * for each prefix. This is mainly due to the lifetime of the unreachable rte
    * exceeding that of the neighbour's rte_src ID as the babal neighbour may be
    * flushed before the unreachable route is retracted. */
-  rte_update2(c, e->n.addr, rte, p->p.main_source);
+  rte_update(c, e->n.addr, rtee, p->p.main_source);
 }
 
 /**
@@ -752,7 +752,7 @@ babel_announce_rte(struct babel_proto *p, struct babel_entry *e, struct babel_ro
       .src = r->neigh->src,
     };
 
-    rte_update2(c, e->n.addr, r->neigh->src);
+    rte_update(c, e->n.addr, &e0, r->neigh->src);
     if (e->unreachable)
       babel_rte_update_unreachable(p, e, 0);
   }
@@ -766,7 +766,7 @@ babel_announce_rte(struct babel_proto *p, struct babel_entry *e, struct babel_ro
        * Selection). */
       e->selected = NULL;
 
-    rte_update2(c, e->n.addr, NULL, r->neigh->src);
+    rte_update(c, e->n.addr, NULL, r->neigh->src);
   }
 }
 
@@ -2439,8 +2439,10 @@ babel_rt_notify(struct proto *P, struct channel *c UNUSED, const net_addr *net,
 
     best = e->selected;
     if (internal) {
-      ifa = babel_find_iface(p, new->attrs->nh.iface);
-      n = ifa ? babel_find_neighbor(ifa, new->attrs->from) : NULL;
+      eattr *ea = ea_find(new->attrs, &ea_gen_nexthop);
+      struct nexthop_adata *nhad = (void *) ea->u.ptr;
+      ifa = babel_find_iface(p, nhad->nh.iface);
+      n = ifa ? babel_find_neighbor(ifa, ea_get_ip(new->attrs, &ea_gen_from, IPA_NONE)) : NULL;
       best = n ? babel_get_route(p, e, n) : NULL;
       ASSERT(best); /* Note: We think this can't happen but the lifetimes of the
 		     * involved objects are complicated so we're not yet
